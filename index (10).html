@@ -1,0 +1,947 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ultrasound Linear Probe Inspection Lab</title>
+<style>
+  :root{--ink:#12303a;--mute:#5f7d86;--line:#cfe3e6;--wash:#eaf6f5;--teal:#0f8f94;--teal-d:#0b6f74;--ok:#1f9d6b;--bad:#d64545}
+  html,body{margin:0;height:100%;background:#eef6f7;color:var(--ink);font:13px/1.45 system-ui,"Segoe UI",sans-serif;overflow:hidden}
+  #view{position:fixed;inset:0;background:radial-gradient(ellipse at 50% 35%,#ffffff 0%,#eaf4f6 60%,#dcecef 100%)}
+  .panel{background:rgba(255,255,255,.94);border:1px solid var(--line);border-top:3px solid var(--teal);border-radius:12px;padding:10px 12px;box-shadow:0 6px 22px rgba(15,143,148,.12)}
+  #tools{position:fixed;top:12px;left:12px;width:190px;display:flex;flex-direction:column;gap:6px}
+  #side{position:fixed;top:12px;right:12px;width:330px;max-height:calc(100vh - 24px);overflow:auto;display:flex;flex-direction:column;gap:10px}
+  #note{position:fixed;bottom:8px;left:12px;font-size:11px;color:var(--mute)}
+  h3{margin:0 0 6px;font-size:14px;color:var(--teal-d)}
+  b.t{font-size:11px;letter-spacing:.08em;color:var(--mute);text-transform:uppercase;margin-top:6px}
+  .tg{font-size:11px;letter-spacing:.08em;color:var(--mute);text-transform:uppercase;margin-top:6px;cursor:pointer;user-select:none;display:flex;justify-content:space-between;align-items:center}
+  .tg::after{content:"▾";font-size:12px;transition:transform .15s}
+  .tg.closed::after{transform:rotate(-90deg)}
+  .tg:hover{color:var(--teal-d)}
+  .tg.main{margin:0;font-size:12px;font-weight:700;color:var(--teal-d);justify-content:flex-start;gap:6px}
+  .tg.main::before{content:"✚";color:var(--bad);font-size:13px}
+  .tg.main::after{margin-inline-start:auto}
+  .sec{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+  .sec[hidden]{display:none}
+  #side .sec{display:block}
+  #side .sec[hidden]{display:none}
+  button{background:var(--wash);color:var(--teal-d);border:1px solid var(--line);border-radius:8px;padding:6px 8px;cursor:pointer;font:inherit;transition:background .15s}
+  button:hover{background:#d4eeec}
+  button.on{background:var(--teal);color:#fff;border-color:var(--teal-d)}
+  button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+  label{display:block;cursor:pointer}
+  input[type=checkbox]{accent-color:var(--teal)}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  table{width:100%;border-collapse:collapse;margin:8px 0}
+  td{padding:3px 0;border-bottom:1px solid #dcebed}
+  td:last-child{text-align:right;font-weight:700}
+  .PASS{color:var(--ok)}.FAIL{color:var(--bad)}.NA{color:var(--mute)}
+  #bars{display:flex;align-items:flex-end;gap:3px;height:76px;margin:6px 0}
+  .b{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;font-size:9px;color:var(--mute)}
+  .b i{display:block;width:100%;border-radius:2px 2px 0 0}
+  pre{white-space:pre-wrap;margin:0;font:12px/1.5 Consolas,monospace;color:#2b4a54;background:var(--wash);border-radius:8px;padding:6px 8px;max-height:210px;overflow:auto}
+  #usPanel{position:fixed;left:12px;top:340px;width:260px}
+  #usCv{display:block;width:260px;height:170px;background:#000;border-radius:8px;margin-bottom:6px}
+  .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+  #usCap{margin:6px 0 0;font-size:12px;color:#2b4a54}
+  .doc{margin-top:8px;font-size:12px}
+  .doc ul{margin:4px 0;padding-inline-start:18px}
+  .fault{margin-top:6px;padding:6px 8px;border:1px solid #f0b9b9;background:#fdeeee;border-radius:8px}
+</style>
+
+<!-- importmap: يحل مشكلة Failed to resolve module specifier "three" -->
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="view"></div>
+
+<div class="panel" id="tools">
+  <div class="tg main" data-for="toolsBody">Controls</div>
+  <div class="sec" id="toolsBody">
+    <div class="tg" data-for="secProbe">Probe</div>
+    <div class="sec" id="secProbe">
+      <div class="grid"><button id="bLin" class="on">Linear</button><button id="bCvx">Convex</button></div>
+    </div>
+    <div class="tg" data-for="secView">View</div>
+    <div class="sec" id="secView">
+      <button id="bExplode">Exploded View</button>
+      <button id="bAssemble">Assemble</button>
+      <button id="bXray">X-Ray Housing</button>
+      <button id="bReset">Reset Camera</button>
+      <button id="bScreen" class="on">Ultrasound Screen</button>
+    </div>
+    <div class="tg" data-for="secFaults">Fault injection</div>
+    <div class="sec" id="secFaults">
+      <label><input type="checkbox" id="fDead" checked> Dead ch 7–9</label>
+      <label><input type="checkbox" id="fWeak" checked> Weak ch 12–15</label>
+      <label><input type="checkbox" id="fCable" checked> Intermittent cable</label>
+      <label><input type="checkbox" id="fConn" checked> Connector contact</label>
+    </div>
+  </div>
+</div>
+
+<div id="side">
+  <div class="panel">
+    <div class="tg main" data-for="info">Part Info</div>
+    <div class="sec" id="info"><h3>Select a part</h3><p dir="auto">اضغط على أي مكوّن في المجس لعرض معلوماته.</p></div>
+  </div>
+  <div class="panel">
+    <div class="tg main" data-for="testsBody">Inspection Tests</div>
+    <div class="sec" id="testsBody">
+      <div class="grid" id="testBtns"></div>
+      <table id="tbl"></table>
+      <div id="bars"></div>
+      <pre id="log">Run a test to see results.</pre>
+    </div>
+  </div>
+</div>
+<div id="note">Educational simulation — not a calibrated electrical tester or a clinical approval tool.</div>
+<div class="panel" id="usPanel">
+  <h3>Ultrasound Screen</h3>
+  <canvas id="usCv" width="260" height="170"></canvas>
+  <div class="grid3">
+    <button id="usLinear" class="on">Linear</button>
+    <button id="usConvex">Convex</button>
+    <button id="usLive" class="on">Live</button>
+  </div>
+  <p id="usCap" dir="auto"></p>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const $ = id => document.getElementById(id);
+
+/* ============ 1) المشهد والكاميرا والإضاءة ============ */
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+$('view').appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = null;   // الخلفية من CSS (تدرّج مستشفى فاتح)
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+const keyLight = new THREE.DirectionalLight(0xffffff, 1.6);
+keyLight.position.set(6, 12, 8);
+scene.add(keyLight, new THREE.AmbientLight(0xffffff, 0.25));
+const grid = new THREE.GridHelper(40, 40, 0x9fcfd2, 0xcfe6e8);
+grid.position.y = -3.4;
+scene.add(grid);
+
+const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 300);
+camera.position.set(13, 8, 20);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(1, 4.8, 0);
+controls.enableDamping = true;
+controls.minDistance = 3;
+controls.maxDistance = 80;
+
+/* ============ 2) أدوات بناء المجس ============ */
+const mat = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.5, metalness: 0.1, ...o });
+const plastic = (c, o = {}) => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.35, metalness: 0.05, clearcoat: 0.6, clearcoatRoughness: 0.25, ...o });
+const V2 = (x, y) => new THREE.Vector2(x, y);
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+
+// يأخذ نصف الشكل الأيمن (من الأسفل للأعلى) ويكمله بالنصف الأيسر
+const sym = r => [...r, ...r.map(p => V2(-p.x, p.y)).reverse()];
+
+// شكل في المستوى XY يُسحب على Z (مع حواف مشطوفة)
+function extrude(pts, depth, bevel = 0.1) {
+  const d = depth - 2 * bevel;
+  const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts), {
+    depth: d, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 5, curveSegments: 24
+  });
+  g.translate(0, 0, -d / 2);
+  return g;
+}
+
+// العدسة: مقطع محدب من الأسفل يُسحب على عرض المجس (محور X)
+function lensGeo(w, d) {
+  const s = new THREE.Shape();
+  s.moveTo(-d / 2, 0.45);
+  s.lineTo(-d / 2, 0.1);
+  s.quadraticCurveTo(0, -0.38, d / 2, 0.1);
+  s.lineTo(d / 2, 0.45);
+  s.closePath();
+  const g = new THREE.ExtrudeGeometry(s, { depth: w, bevelEnabled: false, curveSegments: 24 });
+  g.translate(0, 0, -w / 2);
+  g.rotateY(Math.PI / 2);
+  return g;
+}
+
+const probe = new THREE.Group();
+scene.add(probe);
+const PARTS = {};   // id -> { obj, label, off }  (off = إزاحة التفكيك)
+
+function reg(id, label, off, ...objs) {
+  const g = new THREE.Group();
+  g.userData.part = id;
+  objs.forEach(o => g.add(o));
+  probe.add(g);
+  PARTS[id] = { obj: g, label, off };
+  return g;
+}
+
+const elemMats = [];   // مادة كل عنصر بيزو (للتلوين بعد الاختبار)
+const pinMats = [];    // مادة كل دبوس في الموصل
+const N = 16;          // عدد القنوات (مبسّط؛ المجس الحقيقي 128 أو أكثر)
+
+/* ============ 3) بناء المكونات ============ */
+// 3.1 العدسة الصوتية
+reg('AcousticLens', 'Acoustic Lens', [0, -2.6, 0],
+  new THREE.Mesh(lensGeo(4.2, 1.25), mat(0x3f8fa6, { roughness: 0.3, metalness: 0 })));
+
+// 3.2 طبقة المطابقة
+const ml = new THREE.Mesh(new THREE.BoxGeometry(3.9, 0.15, 1.0), mat(0xd7c9a3, { roughness: 0.6 }));
+ml.position.y = 0.525;
+reg('MatchingLayer', 'Matching Layer', [0, -1.7, 0], ml);
+
+// 3.3 مصفوفة البيزو (16 عنصر)
+const elems = [];
+for (let i = 0; i < N; i++) {
+  const m = mat(0xe0c15a, { metalness: 0.6, roughness: 0.35 });
+  const e = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.25, 0.9), m);
+  e.position.set((i - (N - 1) / 2) * 0.235, 0.725, 0);
+  e.userData.ch = i + 1;
+  elemMats.push(m);
+  elems.push(e);
+}
+reg('PiezoArray', 'Piezoelectric Array', [0, -0.8, 0], ...elems);
+
+// 3.4 كتلة الدعم
+const bk = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.85, 1.0), mat(0x4a3b32, { roughness: 0.8 }));
+bk.position.y = 1.275;
+reg('BackingBlock', 'Backing Block', [0, 0.2, 0], bk);
+
+// 3.5 درع EMI (4 ألواح نحاسية)
+const cu = mat(0xb87333, { metalness: 0.9, roughness: 0.35, transparent: true, opacity: 0.6, side: THREE.DoubleSide });
+const plate = (w, h, d, x, z) => { const p = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), cu); p.position.set(x, 1.1, z); return p; };
+reg('EMIShield', 'EMI Shielding', [0, 0.6, -3.2],
+  plate(4.0, 1.3, 0.03, 0, 0.56), plate(4.0, 1.3, 0.03, 0, -0.56),
+  plate(0.03, 1.3, 1.12, 2.0, 0), plate(0.03, 1.3, 1.12, -2.0, 0));
+
+// 3.6 غلاف الرأس (شكل ذو أكتاف مائلة)
+const headPts = sym([[2.3, 0.35], [2.3, 1.3], [2.12, 1.85], [1.7, 2.3], [1.25, 2.65], [1.1, 2.9]].map(p => V2(...p)));
+const head = new THREE.Mesh(extrude(headPts, 1.6), plastic(0x2c333d));
+const dot = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 16), mat(0x66d9ff, { roughness: 0.3 }));
+dot.position.set(-1.5, 1.4, 0.8);   // علامة اتجاه المجس (Orientation marker)
+reg('ProbeHead', 'Probe Head', [0, 3.2, 0], head, dot);
+
+// 3.7 المقبض (منحنى مريح)
+const handleR = new THREE.SplineCurve([[1.1, 2.9], [1.28, 3.7], [1.32, 4.7], [1.18, 5.6], [0.85, 6.4]].map(p => V2(...p))).getPoints(24);
+reg('Handle', 'Handle / Housing', [0, 4.4, 0], new THREE.Mesh(extrude(sym(handleR), 1.35), plastic(0x39414c)));
+
+// 3.8 واقي ثني الكابل
+const sr = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.62, 1.1, 32), mat(0x1b1f26, { roughness: 0.8, metalness: 0 }));
+sr.position.y = 6.85;
+sr.scale.z = 0.85;
+reg('StrainRelief', 'Strain Relief', [0, 5.6, 0], sr);
+
+// 3.9 الكابل
+const curve = new THREE.CatmullRomCurve3([[0, 7.3, 0], [0, 8.4, 0], [0.6, 9.6, 0.4], [2, 10.2, 0.8], [3.4, 9.4, 0.6], [4, 8.2, 0.2]].map(p => V3(...p)));
+reg('Cable', 'Cable', [0, 6.4, 0],
+  new THREE.Mesh(new THREE.TubeGeometry(curve, 80, 0.12, 12, false), mat(0x15181d, { roughness: 0.8, metalness: 0 })));
+
+// 3.10 الموصل (محوره المحلي Z يتجه مع اتجاه الكابل)
+const conn = new THREE.Group();
+const boot = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.15, 0.8, 20), mat(0x1b1f26, { roughness: 0.8 }));
+boot.geometry.rotateX(Math.PI / 2);
+boot.position.z = 0.4;
+const shell = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.75, 1.9), mat(0x4b5360, { metalness: 0.6, roughness: 0.35 }));
+shell.position.z = 1.75;
+const insert = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.5, 0.12), mat(0x14171c));
+insert.position.z = 2.73;
+const lever = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.12, 0.5), mat(0x8f98a6, { metalness: 0.7 }));
+lever.position.set(0, 0.43, 1.5);
+conn.add(boot, shell, insert, lever);
+for (let i = 0; i < 16; i++) {
+  const m = mat(0xd4af37, { metalness: 0.9, roughness: 0.3 });
+  const p = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.28), m);
+  p.position.set(((i % 8) - 3.5) * 0.14, (Math.floor(i / 8) - 0.5) * 0.2, 2.84);
+  pinMats.push(m);
+  conn.add(p);
+}
+const endPt = curve.getPoint(1), endTan = curve.getTangent(1).normalize();
+conn.position.copy(endPt);
+conn.quaternion.setFromUnitVectors(V3(0, 0, 1), endTan);
+reg('Connector', 'Connector', [0, 6.4, 0], conn);
+
+const HOUSING = ['ProbeHead', 'Handle', 'StrainRelief'];
+
+const INFO = {
+  ProbeHead: 'الغلاف الخارجي للرأس؛ يحمي الطبقات الداخلية ويثبّت العدسة ويوفّر العزل الكهربائي. النقطة الزرقاء هي علامة اتجاه المجس.',
+  AcousticLens: 'عدسة سيليكون تركّز الحزمة الصوتية في اتجاه الارتفاع (elevation) وتلامس جلد المريض مباشرة.',
+  MatchingLayer: 'طبقة توفّق الممانعة الصوتية بين البيزو والأنسجة لتحسين نقل الطاقة.',
+  PiezoArray: 'صف عناصر بيزوكهربائية تحوّل الكهرباء إلى موجات صوتية والعكس. هنا 16 قناة للتبسيط (الحقيقي 128–256). اضغط على عنصر لمعرفة رقم قناته.',
+  BackingBlock: 'كتلة ماصّة تخمّد الاهتزاز الخلفي وتقصّر النبضة، فتحسّن الدقة المحورية.',
+  EMIShield: 'درع معدني يحمي الإشارات الضعيفة من التداخل الكهرومغناطيسي ويؤرّض الجسم.',
+  Handle: 'جسم القبضة؛ يحوي الدوائر المرنة (flex circuits) وأسلاك الربط بين العناصر والكابل.',
+  StrainRelief: 'واقي الثني يمنع انكسار الأسلاك عند دخول الكابل — من أشهر مواضع الأعطال المتقطعة.',
+  Cable: 'كابل متعدد الأسلاك المحورية الدقيقة ينقل الإشارات من العناصر إلى الجهاز.',
+  Connector: 'موصل متعدد الدبابيس بين المجس والجهاز؛ الأكسدة أو انحناء الدبابيس يسبب فقدان قنوات أو ضوضاء.'
+};
+
+/* ============ 4) التفكيك / التركيب ============ */
+let explodeGoal = 0, explodeT = 0, last = performance.now();
+const setExplode = g => { explodeGoal = g; $('bExplode').classList.toggle('on', g === 1); $('bAssemble').classList.toggle('on', g === 0); };
+$('bExplode').onclick = () => setExplode(1);
+$('bAssemble').onclick = () => setExplode(0);
+$('bReset').onclick = () => {
+  const s = 2.4 * explodeT;
+  camera.position.set(13, 8 + s, 20);
+  controls.target.set(1, 4.8 + s, 0);
+};
+
+let xray = false;
+function setXray(on) {
+  xray = on;
+  HOUSING.forEach(id => PARTS[id].obj.traverse(o => {
+    if (o.isMesh) { o.material.transparent = on; o.material.opacity = on ? 0.14 : 1; o.material.depthWrite = !on; o.material.needsUpdate = true; }
+  }));
+  $('bXray').classList.toggle('on', on);
+}
+$('bXray').onclick = () => setXray(!xray);
+
+/* ============ 5) الاختيار والتمييز ============ */
+let selected = null;
+function setEmissive(id, hex) { PARTS[id].obj.traverse(o => { if (o.isMesh) o.material.emissive.setHex(hex); }); }
+function refreshEmissive() { for (const id in PARTS) setEmissive(id, id === selected ? 0x16406e : 0x000000); }
+function flash(id, hex) {
+  [0, 350, 700].forEach(t => { setTimeout(() => setEmissive(id, hex), t); setTimeout(() => setEmissive(id, 0), t + 170); });
+  setTimeout(refreshEmissive, 950);
+}
+
+const chanState = {};
+function select(id, ch) {
+  selected = id;
+  refreshEmissive();
+  if (!id) { $('info').innerHTML = '<h3>Select a part</h3><p dir="auto">اضغط على أي مكوّن في المجس لعرض معلوماته.</p>'; return; }
+  let extra = '';
+  if (ch) {
+    const st = chanState[ch] ? { ok: 'OK', weak: 'WEAK', dead: 'DEAD' }[chanState[ch]] : 'not tested yet — run Element Test';
+    extra = `<p><b>Channel ${ch}:</b> ${st}</p>`;
+  }
+  $('info').innerHTML = `<h3>${PARTS[id].label}</h3><p dir="auto">${INFO[id]}</p>${extra}`;
+  afterSelect(id);
+}
+
+const ray = new THREE.Raycaster();
+let downX = 0, downY = 0;
+renderer.domElement.addEventListener('pointerdown', e => { downX = e.clientX; downY = e.clientY; });
+renderer.domElement.addEventListener('pointerup', e => {
+  if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) return;   // سحب للتدوير وليس نقرة
+  ray.setFromCamera(V2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), camera);
+  for (const h of ray.intersectObjects(probe.children, true)) {
+    let o = h.object, ch;
+    while (o && !o.userData.part) { if (o.userData.ch) ch = o.userData.ch; o = o.parent; }
+    if (!o) continue;
+    if (xray && HOUSING.includes(o.userData.part)) continue;   // في X-Ray نتجاوز الغلاف
+    select(o.userData.part, ch);
+    return;
+  }
+  select(null);
+});
+
+/* ============ 6) نموذج الأعطال ============ */
+const faults = { dead: true, weak: true, cable: true, conn: true };
+const DEAD = [7, 8, 9], WEAK = [12, 13, 14, 15];   // عدّل أرقام القنوات من هنا
+
+const sens = ch => {   // حساسية القناة % (قيم ثابتة وليست عشوائية)
+  const n = ((ch * 37) % 11) / 11;
+  if (faults.dead && DEAD.includes(ch)) return Math.round(n * 3);
+  if (faults.weak && WEAK.includes(ch)) return Math.round(38 + n * 8);
+  return Math.round(94 + n * 6);
+};
+const classify = () => {
+  const dead = [], weak = [];
+  for (let c = 1; c <= N; c++) { const s = sens(c); if (s < 10) dead.push(c); else if (s < 70) weak.push(c); }
+  return { dead, weak };
+};
+const rng = a => {   // [7,8,9] -> "7–9"
+  const out = []; let s = a[0], p = a[0];
+  for (let i = 1; i <= a.length; i++) { if (a[i] !== p + 1) { out.push(s === p ? `${s}` : `${s}–${p}`); s = a[i]; } p = a[i]; }
+  return out.join(', ');
+};
+
+const COL = { gold: 0xe0c15a, ok: 0x4cd08a, weak: 0xf0a030, dead: 0xe0524d };
+function paintChannels() {
+  for (let c = 1; c <= N; c++) {
+    const s = sens(c), st = s < 10 ? 'dead' : s < 70 ? 'weak' : 'ok';
+    chanState[c] = st;
+    elemMats[c - 1].color.setHex(COL[st]);
+  }
+}
+function showBars() {
+  $('bars').innerHTML = Array.from({ length: N }, (_, i) => {
+    const s = sens(i + 1), c = s < 10 ? '#d64545' : s < 70 ? '#f0a030' : '#1f9d6b';
+    return `<div class="b" title="Ch ${i + 1}: ${s}%"><i style="height:${Math.max(s * 0.6, 2)}px;background:${c}"></i><span>${i + 1}</span></div>`;
+  }).join('');
+}
+
+/* ============ 7) الاختبارات ============ */
+const TEST_LIST = [['visual', 'Visual Inspection'], ['element', 'Element Test'], ['cable', 'Cable Continuity'], ['connector', 'Connector Check'], ['uniformity', 'Uniformity Test']];
+const TESTS = {
+  visual() {
+    const L = ['Lens: no cracks / delamination ✔', 'Housing: no cracks or gaps ✔', 'Strain relief: no tears ✔', 'Cable jacket: intact ✔'];
+    if (faults.conn) { L.push('✖ Connector pin 16 (GND): oxidation visible'); pinMats[15].color.setHex(0x6f9a62); flash('Connector', 0xcc2222); }
+    else L.push('Connector pins: clean ✔');
+    L.push('Note: visual inspection cannot reveal internal or intermittent faults.');
+    return { pass: !faults.conn, lines: L };
+  },
+  element() {
+    paintChannels();
+    const { dead, weak } = classify();
+    const L = [`Channels tested: ${N}`];
+    if (dead.length) L.push(`✖ No response (dead): ch ${rng(dead)}`);
+    if (weak.length) L.push(`✖ Low sensitivity (weak): ch ${rng(weak)}`);
+    if (!dead.length && !weak.length) L.push('All elements respond normally ✔');
+    if (dead.length || weak.length) flash('PiezoArray', 0xcc2222);
+    return { pass: !dead.length && !weak.length, lines: L };
+  },
+  cable() {
+    const reads = Array.from({ length: 24 }, () => !(faults.cable && Math.random() < 0.2));
+    if (faults.cable) { reads[5] = false; reads[17] = false; }   // نضمن ظهور العطل
+    const open = reads.filter(r => !r).length;
+    const L = ['Wiggle test: 24 readings while flexing the cable', reads.map(r => r ? '■' : '□').join(''), '■ continuity   □ open'];
+    L.push(open ? `✖ Intermittent open: ${open} drop-outs (suspect strain-relief area)` : 'Continuity stable on all readings ✔');
+    if (open) flash('Cable', 0xcc2222);
+    return { pass: !open, lines: L };
+  },
+  connector() {
+    const L = ['Contact resistance per pin (limit 100 mΩ)'];
+    if (faults.conn) {
+      L.push('✖ High resistance: pin 16 (GND) = 520 mΩ');
+      pinMats[15].color.setHex(0x6f9a62);
+      flash('Connector', 0xcc2222);
+    } else L.push('All 16 pins within limit (20–44 mΩ) ✔');
+    return { pass: !faults.conn, lines: L };
+  },
+  uniformity() {
+    paintChannels();
+    showBars();
+    const v = Array.from({ length: N }, (_, i) => sens(i + 1));
+    const s = [...v].sort((a, b) => a - b), med = (s[7] + s[8]) / 2;
+    const bad = []; v.forEach((x, i) => { if (x < med * 0.8 || x > med * 1.2) bad.push(i + 1); });
+    const L = [`Median ${med}%  |  Min ${s[0]}%  |  Max ${s[N - 1]}%`, 'Window: ±20% of median'];
+    L.push(bad.length ? `✖ Out of window: ch ${rng(bad)}` : 'All channels within window ✔');
+    return { pass: !bad.length, lines: L };
+  }
+};
+
+const results = {};
+const NAMES = Object.fromEntries(TEST_LIST);
+
+function renderTable() {
+  $('tbl').innerHTML = [...TEST_LIST, ['full', 'Full Probe Test']].map(([k, n]) => {
+    const r = results[k], t = r === undefined ? '—' : r ? 'PASS' : 'FAIL';
+    return `<tr><td>${n}</td><td class="${r === undefined ? 'NA' : t}">${t}</td></tr>`;
+  }).join('');
+}
+function runOne(k) {
+  const r = TESTS[k]();
+  results[k] = r.pass;
+  delete results.full;
+  $('log').textContent = `${NAMES[k]}: ${r.pass ? 'PASS' : 'FAIL'}\n` + r.lines.join('\n');
+  renderTable();
+}
+function runFull() {
+  let ok = true;
+  const out = [];
+  TEST_LIST.forEach(([k, n]) => {
+    const r = TESTS[k]();
+    results[k] = r.pass;
+    ok = ok && r.pass;
+    out.push(`${r.pass ? 'PASS' : 'FAIL'}  ${n}`);
+    r.lines.filter(l => l.startsWith('✖')).forEach(l => out.push('   ' + l));
+  });
+  results.full = ok;
+  out.push('', `FULL PROBE TEST: ${ok ? 'PASS' : 'FAIL'}`);
+  $('log').textContent = out.join('\n');
+  renderTable();
+}
+function resetResults() {
+  Object.keys(results).forEach(k => delete results[k]);
+  elemMats.forEach(m => m.color.setHex(COL.gold));
+  pinMats.forEach(m => m.color.setHex(0xd4af37));
+  Object.keys(chanState).forEach(k => delete chanState[k]);
+  $('bars').innerHTML = '';
+  $('log').textContent = 'Fault configuration changed — run the tests again.';
+  renderTable();
+}
+
+$('testBtns').innerHTML = TEST_LIST.map(([k, n]) => `<button data-k="${k}">${n}</button>`).join('')
+  + '<button data-k="full" style="grid-column:span 2;background:#0f8f94;color:#fff">Run Full Probe Test</button>';
+$('testBtns').onclick = e => { const k = e.target.dataset.k; if (k) (k === 'full' ? runFull() : runOne(k)); };
+[['fDead', 'dead'], ['fWeak', 'weak'], ['fCable', 'cable'], ['fConn', 'conn']].forEach(([id, key]) => {
+  $(id).onchange = e => { faults[key] = e.target.checked; resetResults(); };
+});
+renderTable();
+setExplode(0);
+
+/* ============ 9) المجس المحدّب Convex ============ */
+const cxElems = [], cxPins = [];
+{
+  const A = 0.55, YC = 4.4, HP = Math.PI / 2;
+  const pc = new THREE.Group();
+  pc.position.x = 9.5;
+  probe.add(pc);
+  const regC = (id, label, off, ...objs) => {
+    const g = new THREE.Group();
+    g.userData.part = 'C_' + id;
+    objs.forEach(o => g.add(o));
+    pc.add(g);
+    PARTS['C_' + id] = { obj: g, label: 'Convex — ' + label, off };
+  };
+  const M = (g, m) => new THREE.Mesh(g, m);
+  // طبقة على شكل قوس بين نصفي قطر r1 < r2
+  const arc = (r1, r2, depth) => {
+    const s = new THREE.Shape();
+    s.absarc(0, 0, r2, -HP - A, -HP + A, false);
+    s.absarc(0, 0, r1, -HP + A, -HP - A, true);
+    const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false, curveSegments: 40 });
+    g.translate(0, YC, -depth / 2);
+    return g;
+  };
+  regC('AcousticLens', 'Acoustic Lens', [0, -2.6, 0], M(arc(4.0, 4.4, 1.25), mat(0x3f8fa6, { roughness: 0.3, metalness: 0 })));
+  regC('MatchingLayer', 'Matching Layer', [0, -1.7, 0], M(arc(3.85, 4.0, 1.0), mat(0xd7c9a3, { roughness: 0.6 })));
+  const els = [];
+  for (let i = 0; i < N; i++) {
+    const t = (i - (N - 1) / 2) / (N - 1), m = mat(0xe0c15a, { metalness: 0.6, roughness: 0.35 });
+    const e = M(new THREE.BoxGeometry(0.2, 0.25, 0.9), m);
+    e.position.set(3.725 * Math.sin(t), YC - 3.725 * Math.cos(t), 0);
+    e.rotation.z = t;
+    e.userData.ch = i + 1;
+    cxElems.push(m); els.push(e);
+  }
+  regC('PiezoArray', 'Piezoelectric Array', [0, -0.8, 0], ...els);
+  regC('BackingBlock', 'Backing Block', [0, 0.2, 0], M(arc(2.9, 3.6, 1.0), mat(0x4a3b32, { roughness: 0.8 })));
+  const cuC = mat(0xb87333, { metalness: 0.9, roughness: 0.35, transparent: true, opacity: 0.6, side: THREE.DoubleSide });
+  const emi = [0.56, -0.56].map(z => { const p = M(arc(2.85, 3.95, 0.03), cuC); p.position.z = z; return p; });
+  [-1, 1].forEach(s => {
+    const p = M(new THREE.BoxGeometry(0.03, 1.1, 1.12), cuC);
+    p.position.set(3.4 * Math.sin(s * A), YC - 3.4 * Math.cos(s * A), 0);
+    p.rotation.z = s * A;
+    emi.push(p);
+  });
+  regC('EMIShield', 'EMI Shielding', [0, 0.6, -3.2], ...emi);
+  const hs = new THREE.Shape();
+  hs.absarc(0, YC, 4.1, -HP - A, -HP + A, false);
+  const hp = hs.getPoints(24);
+  [[2.3, 1.3], [2.15, 1.9], [1.72, 2.35], [1.25, 2.68], [1.1, 2.9], [-1.1, 2.9], [-1.25, 2.68], [-1.72, 2.35], [-2.15, 1.9], [-2.3, 1.3]].forEach(p => hp.push(V2(...p)));
+  const dotC = M(new THREE.SphereGeometry(0.09, 16, 16), mat(0x66d9ff, { roughness: 0.3 }));
+  dotC.position.set(-1.7, 1.45, 0.8);
+  regC('ProbeHead', 'Probe Head', [0, 3.2, 0], M(extrude(hp, 1.6), plastic(0x2c333d)), dotC);
+  regC('Handle', 'Handle / Housing', [0, 4.4, 0], M(extrude(sym(handleR), 1.35), plastic(0x39414c)));
+  const srC = M(new THREE.CylinderGeometry(0.3, 0.62, 1.1, 32), mat(0x1b1f26, { roughness: 0.8, metalness: 0 }));
+  srC.position.y = 6.85; srC.scale.z = 0.85;
+  regC('StrainRelief', 'Strain Relief', [0, 5.6, 0], srC);
+  regC('Cable', 'Cable', [0, 6.4, 0], M(new THREE.TubeGeometry(curve, 80, 0.12, 12, false), mat(0x15181d, { roughness: 0.8, metalness: 0 })));
+  const cn = new THREE.Group();
+  const bt = M(new THREE.CylinderGeometry(0.5, 0.15, 0.8, 20), mat(0x1b1f26, { roughness: 0.8 }));
+  bt.geometry.rotateX(Math.PI / 2); bt.position.z = 0.4;
+  const sh = M(new THREE.BoxGeometry(1.5, 0.75, 1.9), mat(0x4b5360, { metalness: 0.6, roughness: 0.35 })); sh.position.z = 1.75;
+  const ins = M(new THREE.BoxGeometry(1.3, 0.5, 0.12), mat(0x14171c)); ins.position.z = 2.73;
+  const lv = M(new THREE.BoxGeometry(1.0, 0.12, 0.5), mat(0x8f98a6, { metalness: 0.7 })); lv.position.set(0, 0.43, 1.5);
+  cn.add(bt, sh, ins, lv);
+  for (let i = 0; i < 16; i++) {
+    const m = mat(0xd4af37, { metalness: 0.9, roughness: 0.3 });
+    const p = M(new THREE.BoxGeometry(0.07, 0.07, 0.28), m);
+    p.position.set(((i % 8) - 3.5) * 0.14, (Math.floor(i / 8) - 0.5) * 0.2, 2.84);
+    cxPins.push(m); cn.add(p);
+  }
+  cn.position.copy(endPt);
+  cn.quaternion.setFromUnitVectors(V3(0, 0, 1), endTan);
+  regC('Connector', 'Connector', [0, 6.4, 0], cn);
+}
+HOUSING.push('C_ProbeHead', 'C_Handle', 'C_StrainRelief');
+Object.keys(INFO).forEach(k => { INFO['C_' + k] = INFO[k]; });
+camera.position.set(20, 9, 30);
+controls.target.set(6, 4.8, 0);
+$('bReset').onclick = () => {
+  const s = 2.4 * explodeT;
+  camera.position.set(20, 9 + s, 30);
+  controls.target.set(6, 4.8 + s, 0);
+};
+
+/* ============ 10) معلومات الأعطال + شاشة الألتراساوند ============ */
+const PART_DOC = {
+  ProbeHead: { problems: ['تشقق الغلاف بعد سقوط المجس', 'تسرّب جل أو سائل للداخل', 'ارتخاء تثبيت العدسة'],
+    fault: { name: 'تشقق الغلاف مع دخول سائل', effect: 'ضوضاء كهربائية وهبوط عام في سطوع الصورة', check: 'فحص بصري للشقوق + اختبار تسرّب كهربائي عند الصيانة' }, fx: { noise: 0.4, dark: 0.2 } },
+  AcousticLens: { problems: ['خدوش أو تآكل السطح', 'انفصال جزئي عن طبقة المطابقة', 'فقاعات هواء أو تلف من المطهّرات'],
+    fault: { name: 'فقاعة هواء أو انفصال تحت العدسة', effect: 'ظل صوتي (شريط داكن) أمام منطقة صغيرة', check: 'فحص بإضاءة مائلة + مقارنة الصورة على فانتوم' }, fx: { weak: [10, 11], lvl: 0.12 } },
+  MatchingLayer: { problems: ['انفصال الطبقات', 'تشقق من الصدمات أو الحرارة', 'تغيّر الخواص مع التقادم'],
+    fault: { name: 'انفصال طبقة المطابقة', effect: 'صورة باهتة وهبوط حساسية على كامل العرض', check: 'مقارنة السطوع بمجس سليم + Uniformity Test' }, fx: { dark: 0.45 } },
+  PiezoArray: { problems: ['كسر أو تشقق عنصر بيزو', 'انفصال العنصر عن القطب', 'فقدان الاستقطاب بالحرارة أو التعقيم الخاطئ'],
+    fault: { name: 'عناصر ميتة (Dead elements)', effect: 'شرائط سوداء رأسية (في المحدّب تظهر أسافين شعاعية)', check: 'Element Test + Uniformity Test' }, fx: { dead: [7, 8, 9] } },
+  BackingBlock: { problems: ['تدهور مادة الدعم', 'تصدّع من الصدمات', 'تغيّر خواص الامتصاص بالحرارة'],
+    fault: { name: 'ضعف التخميد (Ringing)', effect: 'ضبابية وخطوط متكررة قرب الجلد وهبوط الدقة المحورية', check: 'مراقبة النبضة على أوسيلوسكوب أو فانتوم' }, fx: { haze: 0.8 } },
+  EMIShield: { problems: ['انقطاع التأريض', 'تمزق أو تأكسد الدرع', 'تلامس الدرع مع أسلاك الإشارة'],
+    fault: { name: 'فقدان اتصال الدرع بالأرضي', effect: 'خطوط تداخل أفقية وضوضاء قرب الأجهزة الكهربائية', check: 'قياس استمرارية الدرع للأرضي + تجربة بعيدًا عن التشويش' }, fx: { noise: 0.3, streaks: 0.9 } },
+  Handle: { problems: ['كسر في الدائرة المرنة', 'لحامات باردة قرب الكابل', 'تشقق المقبض أو ارتخاء الوصلات'],
+    fault: { name: 'انقطاع مسار في الدائرة المرنة', effect: 'فقدان مجموعة قنوات متجاورة (شريط أسود عند الطرف)', check: 'Element Test لمعرفة أرقام القنوات الغائبة' }, fx: { dead: [13, 14, 15, 16] } },
+  StrainRelief: { problems: ['تمزق أو تشقق المطاط', 'تآكل من الثني المتكرر', 'ارتخاء تثبيته'],
+    fault: { name: 'تلف الواقي وكسر الأسلاك عند الثني', effect: 'الصورة تومض وتختفي أجزاء منها عند تحريك الكابل', check: 'Cable Continuity مع ثني الكابل عند الواقي' }, fx: { flick: [10, 11] } },
+  Cable: { problems: ['قطع سلك داخلي متقطع', 'تآكل الغلاف أو سحق الكابل', 'تلف الدرع الداخلي'],
+    fault: { name: 'قطع متقطع (Intermittent open)', effect: 'وميض واختفاء أجزاء من الصورة عند تحريك الكابل', check: 'Cable Continuity مع تحريك الكابل أثناء القياس' }, fx: { flick: [4, 5, 6] } },
+  Connector: { problems: ['أكسدة أو اتساخ الدبابيس', 'دبوس منحنٍ أو مكسور', 'ارتخاء القفل أو تلف الغلاف'],
+    fault: { name: 'ضعف تلامس دبوس الأرضي (GND)', effect: 'ضوضاء عامة وخطوط تداخل في الصورة', check: 'Connector Check (مقاومة التلامس لكل دبوس)' }, fx: { noise: 0.55, streaks: 0.6 } }
+};
+const docOf = id => PART_DOC[id.replace(/^C_/, '')];
+
+const partOff = {};   // الأجزاء التي أطفأت عطلها بصندوق التفعيل (لكل مجس على حدة)
+function afterSelect(id) {
+  const d = docOf(id);
+  if (!d) return;
+  $('info').insertAdjacentHTML('beforeend',
+    `<div class="doc" dir="auto"><b>مشاكل محتملة:</b><ul>${d.problems.map(p => `<li>${p}</li>`).join('')}</ul>` +
+    `<div class="fault"><b>⚠ عطل شائع:</b> ${d.fault.name}<br><b>الأثر على الصورة:</b> ${d.fault.effect}<br><b>طريقة الفحص:</b> ${d.fault.check}</div>` +
+    `<label style="margin-top:8px" dir="auto"><input type="checkbox" id="pfChk" ${partOff[id] ? '' : 'checked'}> تفعيل هذا العطل على الشاشة</label></div>`);
+  US.preview = id;
+  US.off = !!partOff[id];
+  if (usSize === 0) { usSize = 1; usAuto = true; usLayout(); }   // تقريب الشاشة
+  usSetType(id.startsWith('C_') ? 'convex' : 'linear');
+  const key = id.replace(/^C_/, '');
+  if (!US.off) flash(key, 0xcc2222);                       // وميض أحمر على الجزء المعطوب
+  $('pfChk').onchange = e => {
+    partOff[id] = !e.target.checked;
+    US.preview = id; US.off = partOff[id];
+    usCaption();
+    if (!US.off) flash(key, 0xcc2222);
+  };
+}
+
+let US_W = 260, US_H = 170, US_K = 1;   // دقة الشاشة الحالية ومعامل التكبير (يتغيّر من زر ⤢)
+const US = { type: 'linear', preview: null, tick: 0 };
+const usCx = $('usCv').getContext('2d');
+let usImg = usCx.createImageData(US_W, US_H);
+const US_LAYOUT = {}, usOn = new Array(N).fill(true), US_CABLE_CH = [4, 5, 6];
+
+// المجس على جلد الإنسان: px = الموضع الجانبي، dn = العمق من سطح الجلد (نفس الوحدة: نسبة من ارتفاع الشاشة)
+// e = قوة الصدى للنسيج (تُضرب في الـ speckle)، s = انعكاسات ساطعة عند الحدود (لفافة، جدار وعاء، عظم)
+function usAnatomy(type, px, dn, v0) {
+  const line = (d, c, w) => Math.exp(-(((d - c) / w) ** 2));
+  const fr = t => t - Math.floor(t);
+  let e = 0.75, s = 1.0 * line(dn, 0.012, 0.006), boost = 1;          // البشرة: خط ساطع رفيع عند السطح
+  const vessel = (cx, cy, r) => {                                       // وعاء دموي: داخله أسود + جدار ساطع + تعزيز صوتي خلفه
+    const d = Math.hypot(px - cx, dn - cy);
+    if (d < r) { e = 0.02; s = 0; return; }
+    s += 0.8 * line(d, r, 0.006);
+    if (Math.abs(px - cx) < r * 0.85 && dn > cy) boost *= 1.45;
+  };
+  if (type === 'linear') {   // جلد ← دهون تحت الجلد ← عضلة ← عظم (عمق ~4 سم)
+    const fatB = 0.26 + 0.015 * Math.sin(px * 5 + 1), bone = 0.82 + 0.03 * Math.sin(px * 3);
+    if (dn < 0.065) e = 1.15;                                                         // الأدمة: ساطعة
+    else if (dn < fatB) {                                                             // الدهون: داكنة مع حواجز ليفية مائلة
+      e = 0.3;
+      s += 0.45 * line(fr(dn * 9 + 0.6 * Math.sin(px * 4) + px * 1.5), 0.5, 0.04) * (0.5 + 0.5 * Math.sin(px * 13));
+    } else if (dn < bone) {                                                           // العضلة: ألياف مخططة مائلة
+      e = 0.72;
+      s += 0.28 * line(fr(dn * 22 - px * 6), 0.5, 0.07);
+    }
+    s += 0.9 * line(dn, fatB, 0.007);                                                 // اللفافة السطحية
+    vessel(0.28, 0.5, 0.075);
+    s += 1.4 * line(dn, bone, 0.008);                                                 // سطح العظم
+    if (dn > bone + 0.012) { e *= 0.07; s *= 0.1; }                                   // ظل صوتي تحت العظم
+  } else {                   // جدار البطن ← الصفاق ← نسيج الكبد (عمق أكبر بتردد أقل)
+    const fatB = 0.15 + 0.01 * Math.sin(px * 6), musB = 0.29 + 0.012 * Math.sin(px * 4);
+    const diaph = 0.9 - 0.5 * px * px;
+    if (dn < 0.04) e = 1.15;
+    else if (dn < fatB) { e = 0.3; s += 0.35 * line(fr(dn * 14 + px * 2), 0.5, 0.05); }
+    else if (dn < musB) { e = 0.7; s += 0.25 * line(fr(dn * 30 - px * 5), 0.5, 0.08); }
+    else e = 0.62;                                                                    // الكبد: نسيج متجانس
+    s += 0.8 * line(dn, fatB, 0.006) + 1.0 * line(dn, musB, 0.008);                   // اللفافة + خط الصفاق
+    vessel(-0.17, 0.55, 0.05); vessel(0.22, 0.68, 0.035);
+    s += 1.2 * line(dn, diaph, 0.01);                                                 // الحجاب الحاجز
+    if (dn > diaph + 0.015) e *= 0.85;
+  }
+  return 1.25 * v0 * e * boost + s * Math.exp(-dn) * (0.5 + 0.6 * v0);
+}
+
+function usBuild(type) {   // يحسب مرة واحدة: رقم القناة لكل بكسل + نسيج الأنسجة الثابت
+  const n = US_W * US_H, ch = new Int8Array(n).fill(-1), base = new Float32Array(n), sp = new Float32Array(n);
+  const A = 0.55, K = US_K, APEX = 40 * K;
+  let seed = 7;
+  for (let i = 0; i < n; i++) { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; sp[i] = seed / 4294967296; }
+  for (let y = 0, i = 0; y < US_H; y++) for (let x = 0; x < US_W; x++, i++) {
+    let dn = y / US_H, px = (x - US_W / 2) / US_H;
+    if (type === 'linear') ch[i] = Math.min(N - 1, Math.floor(x / US_W * N));
+    else {
+      const dx = x - US_W / 2, dy = y + APEX, r = Math.hypot(dx, dy), th = Math.atan2(dx, dy);
+      if (Math.abs(th) > A || r < APEX + 3 || r > APEX + US_H * 0.97) continue;
+      ch[i] = Math.min(N - 1, Math.floor((th + A) / (2 * A) * N));
+      dn = (r - APEX - 3) / US_H;
+    }
+    const s4 = (sp[i] + sp[Math.max(i - 1, 0)] + sp[Math.max(i - US_W, 0)] + sp[Math.max(i - US_W - 1, 0)]) / 4;
+    let v = 0.62 * Math.min(1.3, Math.max(0.08, (s4 - 0.5) * 2.6 + 0.5)) * Math.exp(-1.2 * dn) + 0.03;
+    v = usAnatomy(type, px, dn, v);
+    base[i] = v;
+  }
+  return { ch, base };
+}
+
+function usFx() {   // يحدد شكل الأعطال: من مفاتيح الأعطال (Live) أو من عطل الجزء المختار (Preview)
+  const p = US.preview && (US.off ? {} : docOf(US.preview).fx), gain = new Array(N).fill(1);
+  const o = { flick: [], noise: 0, streaks: 0, haze: 0, dark: 0, gain };
+  if (p) {
+    (p.weak || []).forEach(c => gain[c - 1] = p.lvl ?? 0.4);
+    (p.dead || []).forEach(c => gain[c - 1] = 0.02);
+    Object.assign(o, { flick: p.flick || [], noise: p.noise || 0, streaks: p.streaks || 0, haze: p.haze || 0, dark: p.dark || 0 });
+  } else {
+    for (let c = 1; c <= N; c++) gain[c - 1] = sens(c) / 100;
+    if (faults.cable) o.flick = US_CABLE_CH;
+    if (faults.conn) { o.noise = 0.5; o.streaks = 0.6; }
+  }
+  return o;
+}
+
+function usFrame() {
+  US.tick++;
+  const L = US_LAYOUT[US.type] || (US_LAYOUT[US.type] = usBuild(US.type)), fx = usFx(), d = usImg.data;
+  if (US.tick % 4 === 0) for (let c = 0; c < N; c++) usOn[c] = Math.random() > 0.5;
+  fx.flick.forEach(c => { if (!usOn[c - 1]) fx.gain[c - 1] *= 0.03; });
+  const hz = new Float32Array(US_H), st = new Uint8Array(US_H);
+  for (let y = 0; y < US_H; y++) hz[y] = fx.haze * Math.exp(-y / (24 * US_K)) * (0.55 + 0.45 * Math.sin(y * 0.9 / US_K));
+  if (fx.streaks) for (let k = 0, m = 2 + Math.round(fx.streaks * 5); k < m; k++) { const r0 = (Math.random() * US_H) | 0; for (let j = 0; j < Math.max(1, Math.round(US_K)) && r0 + j < US_H; j++) st[r0 + j] = 1; }
+  const k0 = 1 - fx.dark;
+  for (let y = 0, i = 0; y < US_H; y++) for (let x = 0; x < US_W; x++, i++) {
+    const o = i * 4, c = L.ch[i];
+    if (c < 0) { d[o] = d[o + 1] = d[o + 2] = 6; d[o + 3] = 255; continue; }
+    let v = L.base[i] * fx.gain[c] * k0 + hz[y];
+    if (fx.noise) v += fx.noise * (Math.random() - 0.3) * 0.8;
+    if (st[y]) v += fx.streaks * 0.7;
+    d[o] = v * 255; d[o + 1] = v * 255; d[o + 2] = v * 275; d[o + 3] = 255;   // Uint8Clamped يقصّ القيم تلقائيًا
+  }
+  usCx.putImageData(usImg, 0, 0);
+  const live = !US.preview, bad = live ? (faults.dead || faults.weak || faults.cable || faults.conn) : !US.off;
+  usCx.font = `${Math.round(10 * US_K)}px Consolas,monospace`;
+  usCx.textAlign = 'left'; usCx.fillStyle = '#7fe0c8';
+  usCx.fillText(US.type === 'linear' ? 'L12-4  7.5MHz  MSK' : 'C5-2  3.5MHz  ABD', 6 * US_K, 12 * US_K);
+  for (let k = 1; k < 6; k++) usCx.fillRect(US_W - 5 * US_K, k * US_H / 6, 5 * US_K, Math.max(1, US_K));
+  usCx.textAlign = 'right'; usCx.fillStyle = bad ? '#ff6b66' : '#4cd08a';
+  usCx.fillText(live ? (bad ? 'FAULT' : 'NORMAL') : (US.off ? 'NORMAL' : 'FAULT PREVIEW'), US_W - 6 * US_K, 12 * US_K);
+}
+
+function usCaption() {
+  $('usCap').textContent = US.preview ? `${PARTS[US.preview].label} — ${US.off ? 'بدون عطل' : docOf(US.preview).fault.name}` : 'Live — الصورة تعكس مفاتيح الأعطال ونتائج الاختبارات';
+  $('usLive').classList.toggle('on', !US.preview);
+}
+function usSetType(t) {
+  US.type = t;
+  $('usLinear').classList.toggle('on', t === 'linear');
+  $('usConvex').classList.toggle('on', t === 'convex');
+  usCaption();
+}
+function usLiveSync() {   // أي اختبار أو تغيير في مفاتيح الأعطال يرجّع الشاشة لوضع Live
+  elemMats.forEach((m, i) => cxElems[i].color.copy(m.color));
+  pinMats.forEach((m, i) => cxPins[i].color.copy(m.color));
+  US.preview = null;
+  usCaption();
+}
+$('usLinear').onclick = () => usSetType('linear');
+$('usConvex').onclick = () => usSetType('convex');
+$('usLive').onclick = () => { US.preview = null; usCaption(); };
+$('testBtns').addEventListener('click', e => { if (e.target.dataset.k) usLiveSync(); });
+['fDead', 'fWeak', 'fCable', 'fConn'].forEach(id => $(id).addEventListener('change', usLiveSync));
+let usMoved = false;   // تصبح true بعد ما تحرّك الشاشة بالسحب
+const usPlace = () => { if (!usMoved) $('usPanel').style.top = ($('tools').getBoundingClientRect().bottom + 10) + 'px'; };
+usPlace();
+addEventListener('resize', usPlace);
+usSetType('linear');
+let usVisible = true;   // إظهار/إخفاء نافذة الشاشة (لا نرسم الصورة وهي مقفولة)
+function usShow(on) {
+  usVisible = on;
+  $('usPanel').style.display = on ? '' : 'none';
+  $('bScreen').classList.toggle('on', on);
+}
+$('bScreen').onclick = () => usShow(!usVisible);
+setInterval(() => { if (usVisible) usFrame(); }, 80);
+
+/* ============ 11) اختيار المجس: كل مجس بأعطاله الخاصة ============ */
+const linElems = [...elemMats], linPins = [...pinMats];            // مواد المجس الخطي
+const cvxGroup = PARTS.C_ProbeHead.obj.parent;                     // مجموعة المجس المحدّب
+const linGroups = Object.keys(PARTS).filter(k => !k.startsWith('C_')).map(k => PARTS[k].obj);
+
+// أعطال كل مجس (عدّل أرقام القنوات من هنا)
+const PROBE_STORE = {
+  linear: { f: { ...faults }, dead: [...DEAD], weak: [...WEAK], cable: [...US_CABLE_CH] },
+  convex: { f: { dead: true, weak: true, cable: true, conn: true }, dead: [3, 4], weak: [11, 12, 13], cable: [8, 9] }
+};
+let curProbe = 'linear';
+const setList = (arr, src) => arr.splice(0, arr.length, ...src);
+
+function setProbe(type) {
+  const S = PROBE_STORE[curProbe];                                  // احفظ أعطال المجس الحالي
+  S.f = { ...faults }; S.dead = [...DEAD]; S.weak = [...WEAK]; S.cable = [...US_CABLE_CH];
+  curProbe = type;
+  const T = PROBE_STORE[type];                                      // حمّل أعطال المجس المختار
+  Object.assign(faults, T.f);
+  setList(DEAD, T.dead); setList(WEAK, T.weak); setList(US_CABLE_CH, T.cable);
+  setList(elemMats, type === 'linear' ? linElems : cxElems);
+  setList(pinMats, type === 'linear' ? linPins : cxPins);
+  // نزيل المجس الآخر من المشهد (حتى لا يلتقطه النقر)
+  linGroups.forEach(g => type === 'linear' ? probe.add(g) : probe.remove(g));
+  if (type === 'convex') probe.add(cvxGroup); else probe.remove(cvxGroup);
+  cvxGroup.position.x = 0;
+  [['fDead', 'dead'], ['fWeak', 'weak'], ['fCable', 'cable'], ['fConn', 'conn']].forEach(([id, k]) => { $(id).checked = faults[k]; });
+  $('fDead').nextSibling.textContent = ' Dead ch ' + rng(DEAD);
+  $('fWeak').nextSibling.textContent = ' Weak ch ' + rng(WEAK);
+  [...linElems, ...cxElems].forEach(m => m.color.setHex(COL.gold));
+  [...linPins, ...cxPins].forEach(m => m.color.setHex(0xd4af37));
+  resetResults();
+  select(null);
+  US.preview = null;
+  usSetType(type);
+  $('bLin').classList.toggle('on', type === 'linear');
+  $('bCvx').classList.toggle('on', type === 'convex');
+  $('bReset').click();
+  $('log').textContent = 'Run a test to see results.';
+}
+
+$('bLin').onclick = $('usLinear').onclick = () => setProbe('linear');
+$('bCvx').onclick = $('usConvex').onclick = () => setProbe('convex');
+$('bReset').onclick = () => {                                       // مجس واحد في المنتصف، فنرجع لوضع الكاميرا الأصلي
+  const s = 2.4 * explodeT;
+  camera.position.set(13, 8 + s, 20);
+  controls.target.set(1, 4.8 + s, 0);
+};
+const flashBase = flash;                                            // الوميض الأحمر يروح للمجس المعروض
+flash = (id, hex) => flashBase(curProbe === 'convex' ? 'C_' + id : id, hex);
+PART_DOC.PiezoArray.fx.dead = DEAD;                                 // عرض عطل الجزء يتبع قنوات المجس الحالي
+PART_DOC.Cable.fx.flick = US_CABLE_CH;
+setProbe('linear');
+
+/* ============ 12) تكبير شاشة الألتراساوند ============ */
+const US_SIZES = [260, 400, 560];   // دقة وعرض الشاشة بالبكسل (لو الجهاز بطيء قلّل الأرقام)
+let usSize = 0, usAuto = false;   // usAuto: التكبير حصل تلقائيًا عند اختيار جزء
+function usLayout() {
+  const w = US_SIZES[usSize], p = $('usPanel'), cv = $('usCv');
+  if (US_W !== w) {                                                // نغيّر دقة الشاشة نفسها، وليس مجرد تمديد الصورة
+    US_W = w; US_K = w / 260; US_H = Math.round(170 * US_K);
+    cv.width = US_W; cv.height = US_H;
+    usImg = usCx.createImageData(US_W, US_H);
+    Object.keys(US_LAYOUT).forEach(k => delete US_LAYOUT[k]);      // يُعاد بناء الصورة بالدقة الجديدة
+  }
+  cv.style.width = US_W + 'px'; cv.style.height = US_H + 'px';
+  p.style.width = US_W + 'px';
+  if (usMoved) return;                                             // لو حرّكتها بيدك نحترم مكانها
+  if (usSize === 0) { p.style.left = '12px'; usPlace(); }          // الحجم العادي: تحت لوحة الأدوات
+  else { p.style.left = '214px'; p.style.top = '12px'; }           // الأحجام الكبيرة: بجانب لوحة الأدوات
+}
+$('usPanel').querySelector('h3').insertAdjacentHTML('beforeend', ' <button id="usX" title="Close" style="float:right;padding:0 8px;margin-left:4px">✕</button><button id="usBig" title="Resize" style="float:right;padding:0 8px">⤢</button>');
+$('usX').onclick = () => usShow(false);
+$('usBig').onclick = () => { usSize = (usSize + 1) % US_SIZES.length; usAuto = false; usLayout(); };
+
+// سحب الشاشة من عنوانها (نقرتان على العنوان ترجعها لمكانها الأصلي)
+const usHead = $('usPanel').querySelector('h3');
+usHead.style.cursor = 'move'; usHead.style.userSelect = 'none'; usHead.style.touchAction = 'none';
+usHead.addEventListener('pointerdown', e => {
+  if (e.target.tagName === 'BUTTON') return;
+  const p = $('usPanel'), r = p.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+  usHead.setPointerCapture(e.pointerId);
+  const move = ev => {
+    p.style.left = Math.max(0, Math.min(innerWidth - 60, ev.clientX - dx)) + 'px';
+    p.style.top = Math.max(0, Math.min(innerHeight - 40, ev.clientY - dy)) + 'px';
+    usMoved = true;
+  };
+  const up = () => { usHead.removeEventListener('pointermove', move); usHead.removeEventListener('pointerup', up); };
+  usHead.addEventListener('pointermove', move);
+  usHead.addEventListener('pointerup', up);
+});
+usHead.ondblclick = () => { usMoved = false; usLayout(); };
+
+// الضغط على مكان فارغ يلغي الاختيار فترجع الشاشة للحجم العادي (إذا كان التكبير تلقائيًا)
+const selectBase = select;
+select = (id, ch) => {
+  selectBase(id, ch);
+  if (!id && usAuto) { usSize = 0; usAuto = false; usLayout(); }
+  if (id) zoomTo(id); else zoomHome();        // تقريب الكاميرا على الجزء، أو الرجوع للعرض العام
+};
+addEventListener('resize', usLayout);
+usLayout();
+
+/* ============ 12b) إظهار/إخفاء القوائم (يُحفظ اختيارك في المتصفح) ============ */
+let menuState = {};
+try { menuState = JSON.parse(localStorage.getItem('probeLabMenus') || '{}'); } catch (e) {}
+document.querySelectorAll('.tg').forEach(h => {
+  const body = $(h.dataset.for);
+  const apply = closed => { body.hidden = closed; h.classList.toggle('closed', closed); };
+  apply(!!menuState[h.dataset.for]);
+  h.addEventListener('click', () => {
+    const closed = !body.hidden;
+    apply(closed);
+    menuState[h.dataset.for] = closed;
+    try { localStorage.setItem('probeLabMenus', JSON.stringify(menuState)); } catch (e) {}
+    usLayout();   // الشاشة تتحرك مع طول لوحة الأدوات
+  });
+});
+usLayout();
+
+/* ============ 8) حلقة الرسم ============ */
+function animate(now) {
+  requestAnimationFrame(animate);
+  const dt = Math.min((now - last) / 1000, 0.05);
+  last = now;
+  const prev = explodeT;
+  explodeT += (explodeGoal - explodeT) * Math.min(1, dt * 5);
+  if (Math.abs(explodeGoal - explodeT) < 0.001) explodeT = explodeGoal;
+  if (explodeT !== prev) {
+    for (const p of Object.values(PARTS)) p.obj.position.set(p.off[0] * explodeT, p.off[1] * explodeT, p.off[2] * explodeT);
+    const ty = 4.8 + 2.4 * explodeT, d = ty - controls.target.y;
+    controls.target.y = ty;
+    camera.position.y += d;
+  }
+  controls.update();
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(animate);
+
+/* ============ 13) تقريب الكاميرا (zoom in) على الجزء المختار ============ */
+const zBox = new THREE.Box3(), zC = new THREE.Vector3(), zS = new THREE.Vector3(), zDir = new THREE.Vector3();
+const zGoalT = new THREE.Vector3(), zGoalP = new THREE.Vector3();
+let zoomMode = null, zoomId = null, zLast = 0;       // zoomMode: 'part' (تقريب) | 'home' (عرض عام) | null (أنت تتحكم)
+function zoomTo(id) {
+  zDir.copy(camera.position).sub(controls.target).normalize();   // نحافظ على زاوية النظر الحالية
+  zoomId = id; zoomMode = 'part';
+}
+function zoomHome() { zoomMode = 'home'; }
+controls.addEventListener('start', () => { zoomMode = null; });   // لمّا تمسك الكاميرا بيدك تتوقف الحركة التلقائية
+$('bReset').addEventListener('click', () => { zoomMode = null; });
+function zoomTick(now) {
+  requestAnimationFrame(zoomTick);
+  const dt = Math.min((now - zLast) / 1000, 0.05); zLast = now;
+  if (!zoomMode) return;
+  if (zoomMode === 'part') {
+    zBox.setFromObject(PARTS[zoomId].obj);
+    zBox.getCenter(zC); zBox.getSize(zS);
+    const fit = Math.max(zS.y, zS.x / camera.aspect, zS.z);
+    const dist = Math.max(4, fit / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) * 1.5 + zS.z / 2);
+    zGoalT.copy(zC);
+    zGoalP.copy(zC).addScaledVector(zDir, dist);
+  } else {
+    const sh = 2.4 * explodeT;
+    zGoalT.set(1, 4.8 + sh, 0);
+    zGoalP.set(13, 8 + sh, 20);
+  }
+  const k = 1 - Math.exp(-dt * 6);
+  controls.target.lerp(zGoalT, k);
+  camera.position.lerp(zGoalP, k);
+  if (controls.target.distanceTo(zGoalT) < 0.02 && camera.position.distanceTo(zGoalP) < 0.05) zoomMode = null;
+}
+requestAnimationFrame(zoomTick);
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>
